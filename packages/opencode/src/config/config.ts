@@ -735,6 +735,10 @@ export namespace Config {
         .object({
           apiKey: z.string().optional(),
           baseURL: z.string().optional(),
+          wireApi: z
+            .enum(["chat", "responses"])
+            .optional()
+            .describe("Wire API format for OpenAI-compatible providers (default: chat)"),
           enterpriseUrl: z.string().optional().describe("GitHub Enterprise URL for copilot authentication"),
           setCacheKey: z.boolean().optional().describe("Enable promptCacheKey for this provider (default false)"),
           timeout: z

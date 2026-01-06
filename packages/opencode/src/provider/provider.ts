@@ -878,6 +878,19 @@ export namespace Provider {
     return state().then((state) => state.providers)
   }
 
+  function resolveLanguageModel(sdk: SDK, modelID: string, wireApi?: string) {
+    const provider = sdk as unknown as {
+      responses?: (id: string) => LanguageModelV2
+      chat?: (id: string) => LanguageModelV2
+      languageModel?: (id: string) => LanguageModelV2
+    }
+
+    if (wireApi === "responses" && typeof provider.responses === "function") return provider.responses(modelID)
+    if (wireApi === "chat" && typeof provider.chat === "function") return provider.chat(modelID)
+    if (typeof provider.languageModel === "function") return provider.languageModel(modelID)
+    return (sdk as unknown as (id: string) => LanguageModelV2)(modelID)
+  }
+
   async function getSDK(model: Model) {
     try {
       using _ = log.time("getSDK", {
@@ -886,6 +899,8 @@ export namespace Provider {
       const s = await state()
       const provider = s.providers[model.providerID]
       const options = { ...provider.options }
+      const wireApi = options["wireApi"]
+      delete options["wireApi"]
 
       if (model.api.npm.includes("@ai-sdk/openai-compatible") && options["includeUsage"] !== false) {
         options["includeUsage"] = true
@@ -925,6 +940,16 @@ export namespace Provider {
           // @ts-ignore see here: https://github.com/oven-sh/bun/issues/16682
           timeout: false,
         })
+      }
+
+      if (model.api.npm === "@ai-sdk/openai-compatible" && wireApi === "responses") {
+        log.info("using bundled provider", { providerID: model.providerID, pkg: "opencode-openai-compatible" })
+        const loaded = createGitHubCopilotOpenAICompatible({
+          name: model.providerID,
+          ...options,
+        })
+        s.sdk.set(key, loaded)
+        return loaded as SDK
       }
 
       // Special case: google-vertex-anthropic uses a subpath import
@@ -998,7 +1023,7 @@ export namespace Provider {
     try {
       const language = s.modelLoaders[model.providerID]
         ? await s.modelLoaders[model.providerID](sdk, model.api.id, provider.options)
-        : sdk.languageModel(model.api.id)
+        : resolveLanguageModel(sdk, model.api.id, provider.options?.wireApi)
       s.models.set(key, language)
       return language
     } catch (e) {
